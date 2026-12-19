@@ -123,6 +123,7 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
 .img{position:relative;aspect-ratio:1/1;background:var(--gris);display:grid;place-items:center}
 .img svg{width:58%;height:auto}
 .img img{width:100%;height:100%;object-fit:cover}
+.img>span:not([hidden]),.mi>span:not([hidden]){display:contents}
 .img .tag{position:absolute;left:10px;top:10px;background:#fff;color:var(--ink);font-size:.72rem;font-weight:700;border-radius:8px;padding:3px 8px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .img .tag.ag{background:var(--ink);color:#fff}
 .det{padding:12px 14px 14px;display:flex;flex-direction:column;gap:2px;flex:1}
@@ -236,7 +237,8 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:.88rem;text-
 // ===== CONFIGURACIÓN =====
 // Enlace de la Hoja de Google publicada como CSV (Archivo → Compartir → Publicar en la web → CSV).
 // Columnas: seccion, producto, medida, precio, unidad, dibujo, foto, disponible
-// En "foto": nombre del archivo subido a la carpeta fotos/ (ej. cubeta-19.jpg) o un enlace completo.
+// En "foto": enlace de Google Drive de la foto (compartida como "Cualquier persona con el enlace"),
+// otro enlace de imagen, o el nombre de un archivo en la carpeta fotos/ (ej. cubeta-19.jpg).
 const HOJA_CSV = '';
 const WHATSAPP = '7772366528';
 const TELEFONO = '7772366528';
@@ -356,10 +358,17 @@ async function cargarHoja(){
   pintar();
 }
 
-const fotoSrc = f=> !f ? '' : /^https?:\/\//.test(f) ? f : 'fotos/'+f.replace(/^\/+/,'');
+// Foto: enlace de Google Drive (se convierte a imagen ligera), cualquier enlace de imagen, o un archivo de la carpeta fotos/
+function fotoSrc(f){
+  f = String(f||'').trim(); if (!f) return '';
+  const d = f.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=|thumbnail\?id=)([\w-]{20,})/) || f.match(/docs\.google\.com\/uc\?id=([\w-]{20,})/);
+  if (d) return 'https://drive.google.com/thumbnail?id='+d[1]+'&sz=w800';
+  return /^https?:\/\//.test(f) ? f : 'fotos/'+f.replace(/^\/+/,'');
+}
 function imagen(p, chico){
   const [c] = colorDe(p.seccion), src = fotoSrc(p.foto);
-  return src ? `<img src="${esc(src)}" alt="${esc(p.producto)}" loading="lazy">` : dibujo(p.dibujo, c);
+  // Si la foto no carga (ej. no está compartida), se muestra el dibujo
+  return src ? `<img src="${esc(src)}" alt="${esc(p.producto)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.nextElementSibling.hidden=false;this.remove()"><span hidden>${dibujo(p.dibujo, c)}</span>` : dibujo(p.dibujo, c);
 }
 function control(p){
   const n = lista[p.id]||0;
