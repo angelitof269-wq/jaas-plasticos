@@ -159,6 +159,25 @@ async function limpiarAlfa(bmp){
   const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
   const id = x.getImageData(0, 0, c.width, c.height), d = id.data;
   for (let i=3;i<d.length;i+=4){ const a = d[i]; d[i] = a < 80 ? 0 : a > 180 ? 255 : Math.round((a-80)*2.55); }
+  // Quita motitas sueltas: se conservan solo las manchas grandes (el producto y sus partes, como el asa)
+  const W = c.width, H = c.height, s = Math.min(1, 360/Math.max(W,H)), w = Math.max(1, Math.round(W*s)), h = Math.max(1, Math.round(H*s));
+  const m = new Uint8Array(w*h);
+  for (let y=0;y<h;y++) for (let xx=0;xx<w;xx++){ const sx = Math.min(W-1, Math.floor(xx/s)), sy = Math.min(H-1, Math.floor(y/s)); m[y*w+xx] = d[(sy*W+sx)*4+3] > 120 ? 1 : 0; }
+  const lab = new Int32Array(w*h), areas = [0], pila = [];
+  for (let i=0;i<w*h;i++){ if (!m[i] || lab[i]) continue; const n = areas.length; let area = 0; lab[i] = n; pila.push(i);
+    while (pila.length){ const p = pila.pop(); area++; const px = p % w, py = (p / w)|0;
+      for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]){ const qx = px+dx, qy = py+dy; if (qx<0||qy<0||qx>=w||qy>=h) continue; const q = qy*w+qx; if (m[q] && !lab[q]){ lab[q] = n; pila.push(q); } } }
+    areas.push(area); }
+  const mayor = Math.max(0, ...areas), minimo = Math.max(12, mayor*0.03);
+  if (mayor > 0) for (let y=0;y<H;y++) for (let xx=0;xx<W;xx++){
+    const i = (y*W+xx)*4+3; if (!d[i]) continue;
+    const L = lab[Math.min(h-1, Math.floor(y*s))*w + Math.min(w-1, Math.floor(xx*s))];
+    if (L ? areas[L] < minimo : true){
+      // píxel semitransparente junto a una mancha grande: se conserva (orilla suave)
+      let cerca = false; for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const qx = Math.min(w-1,Math.max(0,Math.floor(xx*s)+dx)), qy = Math.min(h-1,Math.max(0,Math.floor(y*s)+dy)), L2 = lab[qy*w+qx]; if (L2 && areas[L2] >= minimo) { cerca = true; break; } }
+      if (!cerca) d[i] = 0;
+    }
+  }
   x.putImageData(id, 0, 0);
   return await createImageBitmap(c);
 }
