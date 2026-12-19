@@ -133,7 +133,7 @@ async function quitarFondo(f){
       model: calidad, output:{format:'image/png'},
       progress:(k, c, t)=>{ const p = t ? c/t : 0; estado(/fetch/i.test(k) ? 'Descargando la herramienta (solo la primera vez)… '+Math.round(p*100)+'%' : 'Quitando el fondo…', p); }
     });
-    f.recorte = await createImageBitmap(blob); f.recRot = f.rot;
+    f.recorte = await limpiarAlfa(await createImageBitmap(blob)); f.recRot = f.rot;
     estado('');
   }catch(e){
     console.error(e);
@@ -153,13 +153,22 @@ async function rotada(f){
   const x = c.getContext('2d'); x.translate(c.width/2, c.height/2); x.rotate(r*Math.PI/180); x.drawImage(im, -W/2, -H/2, W, H);
   return await new Promise(ok=>c.toBlob(ok, 'image/png'));
 }
+// Limpia restos del fondo: lo casi transparente se vuelve transparente y lo casi sólido, sólido (orillas nítidas, blanco parejo)
+async function limpiarAlfa(bmp){
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+  const id = x.getImageData(0, 0, c.width, c.height), d = id.data;
+  for (let i=3;i<d.length;i+=4){ const a = d[i]; d[i] = a < 80 ? 0 : a > 180 ? 255 : Math.round((a-80)*2.55); }
+  x.putImageData(id, 0, 0);
+  return await createImageBitmap(c);
+}
 // Recuadro del producto según la transparencia
 function cajaAlfa(bmp){
   const c = document.createElement('canvas'), s = Math.min(1, 500/Math.max(bmp.width,bmp.height));
   c.width = Math.max(1,Math.round(bmp.width*s)); c.height = Math.max(1,Math.round(bmp.height*s));
   const x = c.getContext('2d'); x.drawImage(bmp, 0, 0, c.width, c.height);
   const d = x.getImageData(0,0,c.width,c.height).data; let x0=c.width, y0=c.height, x1=-1, y1=-1;
-  for (let y=0;y<c.height;y++) for (let i=0;i<c.width;i++) if (d[(y*c.width+i)*4+3] > 24){ if(i<x0)x0=i; if(i>x1)x1=i; if(y<y0)y0=y; if(y>y1)y1=y; }
+  for (let y=0;y<c.height;y++) for (let i=0;i<c.width;i++) if (d[(y*c.width+i)*4+3] > 120){ if(i<x0)x0=i; if(i>x1)x1=i; if(y<y0)y0=y; if(y>y1)y1=y; }
   if (x1<0) return {x:0,y:0,w:bmp.width,h:bmp.height};
   return {x:x0/s, y:y0/s, w:(x1-x0+1)/s, h:(y1-y0+1)/s};
 }
