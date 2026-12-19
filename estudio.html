@@ -82,12 +82,12 @@ canvas{width:100%;height:auto;display:block;border-radius:12px;background:#fff;o
       <div><label for="tam">Tamaño del producto</label><div class="fila"><input id="tam" type="range" min="50" max="96" value="82"><output id="tamO">82%</output></div></div>
       <div><label for="luz">Brillo</label><div class="fila"><input id="luz" type="range" min="80" max="130" value="104"><output id="luzO">104%</output></div></div>
       <div><label>Sombra</label><div class="seg" id="sombra"><button type="button" data-s="1" class="on">Con sombra suave</button><button type="button" data-s="0">Sin sombra</button></div></div>
-      <div class="seg"><button type="button" id="rotar">↻ Girar</button><button type="button" id="calidad">Calidad: rápida</button></div>
+      <div class="seg"><button type="button" id="rotar">↻ Girar foto</button></div>
       <div class="acc"><button class="btn az" id="guardar" type="button" disabled>Guardar foto</button><button class="btn vd" id="compartir" type="button" disabled>Compartir</button></div>
     </div>
   </div>
 
-  <div class="tips"><b>Para que salgan mejor:</b> un producto por foto, luz de día sin flash, fondo liso que contraste con el producto (una cubeta blanca sale mejor sobre una mesa oscura), y que no se corte ninguna orilla. La primera vez que se quita un fondo, el celular descarga la herramienta (de 40 a 90 MB según la calidad); después ya queda guardada y trabaja sin internet. Las fotos no se suben a ningún lado: todo se procesa en tu celular.</div>
+  <div class="tips"><b>Para que salgan mejor:</b> un producto por foto, luz de día sin flash, fondo liso que contraste con el producto (una cubeta blanca sale mejor sobre una mesa oscura), y que no se corte ninguna orilla. La primera vez que se quita un fondo, el celular descarga la herramienta (unos 40 MB); después ya queda guardada y trabaja sin internet. Las fotos no se suben a ningún lado: todo se procesa en tu celular.</div>
 </div>
 
 <script type="module">
@@ -129,11 +129,11 @@ async function quitarFondo(f){
     }
     estado('Quitando el fondo…', 0);
     const fuente = await rotada(f);
-    const blob = await quitafondos.removeBackground(fuente, {
+    const blob = await quitafondos.removeBackground(fuente.blob, {
       model: calidad, output:{format:'image/png'},
       progress:(k, c, t)=>{ const p = t ? c/t : 0; estado(/fetch/i.test(k) ? 'Descargando la herramienta (solo la primera vez)… '+Math.round(p*100)+'%' : 'Quitando el fondo…', p); }
     });
-    f.recorte = await limpiarAlfa(await createImageBitmap(blob)); f.recRot = f.rot;
+    f.recorte = await limpiarAlfa(await createImageBitmap(blob), fuente.w, fuente.h); f.recRot = f.rot;
     estado('');
   }catch(e){
     console.error(e);
@@ -151,12 +151,13 @@ async function rotada(f){
   const W = Math.round(w*m), H = Math.round(h*m);
   c.width = r%180 ? H : W; c.height = r%180 ? W : H;
   const x = c.getContext('2d'); x.translate(c.width/2, c.height/2); x.rotate(r*Math.PI/180); x.drawImage(im, -W/2, -H/2, W, H);
-  return await new Promise(ok=>c.toBlob(ok, 'image/png'));
+  return {blob: await new Promise(ok=>c.toBlob(ok, 'image/png')), w:c.width, h:c.height};
 }
 // Limpia restos del fondo: lo casi transparente se vuelve transparente y lo casi sólido, sólido (orillas nítidas, blanco parejo)
-async function limpiarAlfa(bmp){
-  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
-  const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+async function limpiarAlfa(bmp, W0, H0){
+  // El resultado puede venir en otro tamaño: se regresa a la proporción de la foto original
+  const c = document.createElement('canvas'); c.width = W0 || bmp.width; c.height = H0 || bmp.height;
+  const x = c.getContext('2d'); x.drawImage(bmp, 0, 0, c.width, c.height);
   const id = x.getImageData(0, 0, c.width, c.height), d = id.data;
   for (let i=3;i<d.length;i+=4){ const a = d[i]; d[i] = a < 80 ? 0 : a > 180 ? 255 : Math.round((a-80)*2.55); }
   // Quita motitas sueltas: se conservan solo las manchas grandes (el producto y sus partes, como el asa)
@@ -168,7 +169,7 @@ async function limpiarAlfa(bmp){
     while (pila.length){ const p = pila.pop(); area++; const px = p % w, py = (p / w)|0;
       for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]){ const qx = px+dx, qy = py+dy; if (qx<0||qy<0||qx>=w||qy>=h) continue; const q = qy*w+qx; if (m[q] && !lab[q]){ lab[q] = n; pila.push(q); } } }
     areas.push(area); }
-  const mayor = Math.max(0, ...areas), minimo = Math.max(12, mayor*0.03);
+  const mayor = Math.max(0, ...areas), minimo = Math.max(10, mayor*0.006);
   if (mayor > 0) for (let y=0;y<H;y++) for (let xx=0;xx<W;xx++){
     const i = (y*W+xx)*4+3; if (!d[i]) continue;
     const L = lab[Math.min(h-1, Math.floor(y*s))*w + Math.min(w-1, Math.floor(xx*s))];
@@ -239,8 +240,6 @@ $('modo').onclick = async e=>{ const b = e.target.closest('[data-m]'); if (!b) r
 $('sombra').onclick = e=>{ const b = e.target.closest('[data-s]'); if (!b) return; sombra = b.dataset.s==='1'; document.querySelectorAll('#sombra [data-s]').forEach(x=>x.classList.toggle('on', x===b)); dibujar(); };
 for (const [id,o] of [['tam','tamO'],['luz','luzO']]) $(id).oninput = ()=>{ $(o).textContent = $(id).value+'%'; dibujar(); };
 $('rotar').onclick = async ()=>{ const f = fotos[actual]; if (!f) return; f.rot += 90; f.recorte = null; f.caja = null; if (modo==='auto') await quitarFondo(f); else dibujar(); };
-$('calidad').onclick = async ()=>{ calidad = calidad==='isnet_quint8' ? 'isnet_fp16' : 'isnet_quint8'; $('calidad').textContent = 'Calidad: '+(calidad==='isnet_fp16'?'mejor (más lenta)':'rápida');
-  const f = fotos[actual]; if (f && modo==='auto'){ f.recorte = null; f.caja = null; await quitarFondo(f); } };
 $('nombre').oninput = ()=>{ const f = fotos[actual]; if (f) f.nombre = $('nombre').value; };
 
 const nombreArchivo = ()=>(($('nombre').value||'producto').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'producto')+'.jpg';
